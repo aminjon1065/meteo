@@ -1,0 +1,24 @@
+{
+  "portalUrl": "https://havo.tj",
+  "stationCode": "DU-01",
+  "apiKey": "PASTE-THE-STATION-KEY-HERE",
+  "sqlServer": ".",
+  "database": "AQ",
+  "table": "S001T01",
+  "sourceMinutes": 1,
+  "averagingMin": 30,
+  "minValidPct": 75,
+  "lookbackHours": 72,
+  "overlapHours": 3,
+  "resyncDays": 7,
+  "batchSize": 500,
+  "channels": {
+    "2": { "pollutant": "CO", "unit": "mg/m3" },
+    "3": { "pollutant": "NO", "unit": "ug/m3" },
+    "4": { "pollutant": "NO2", "unit": "ug/m3" },
+    "6": { "pollutant": "SO2", "unit": "ug/m3" },
+    "8": { "pollutant": "PM10", "unit": "ug/m3" },
+    "9": { "pollutant": "PM25", "unit": "ug/m3" },
+    "16": { "pollutant": "O3", "unit": "ug/m3" }
+  }
+}

@@ -538,7 +538,7 @@
     "today": "Today",
     "tomorrow": "Tomorrow",
     "breadcrumbs": "Breadcrumbs",
-    "samplingContinuous": "data every 10 minutes",
+    "samplingContinuous": "continuous measurements",
     "samplingDiscrete": "spot samples several times a day",
     "m": "m",
     "km": "km",

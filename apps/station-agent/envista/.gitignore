@@ -1,0 +1,7 @@
+# Files of a real installation (station key, state, logs) stay on the station PC
+envista-push.config.json
+envista-push.state.json
+envista-push.state.json.tmp
+envista-push.log
+envista-push.log.1
+envista-push.dryrun.csv

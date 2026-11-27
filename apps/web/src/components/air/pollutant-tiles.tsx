@@ -82,7 +82,8 @@ export async function PollutantTiles({
               >
                 {tile.pollutant.shortName}
               </abbr>
-              {tile.value !== null ? (
+              {/* Уровень 0 при наличии значения - у вещества нет шкалы (NO и т. п.): плашку не показываем. */}
+              {tile.value !== null && tile.level > 0 ? (
                 <AqBadge level={tile.level} label={tl(`${tile.level}` as "0")} size="sm" />
               ) : null}
             </div>
