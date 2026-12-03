@@ -26,6 +26,22 @@ describe("parseWorkerEnv", () => {
     expect(env.SMARTMET_PRODUCER).toBe("ecmwf");
     expect(env.STATION_PULL_MAX_FILE_MB).toBe(20);
   });
+  it("резервный SmartMet: по умолчанию не задан, для opendata producer ecmwf", () => {
+    const none = parseWorkerEnv({ ...base, SMARTMET_FALLBACK_URL: "" });
+    expect(none.SMARTMET_FALLBACK_URL).toBeUndefined();
+    expect(none.SMARTMET_FALLBACK_PRODUCER).toBeUndefined();
+    const env = parseWorkerEnv({
+      ...base,
+      SMARTMET_URL: "https://data.meteo.tj",
+      SMARTMET_PRODUCER: "gfs",
+      SMARTMET_FALLBACK_URL: "https://opendata.fmi.fi",
+    });
+    expect(env.SMARTMET_PRODUCER).toBe("gfs");
+    expect(env.SMARTMET_FALLBACK_PRODUCER).toBe("ecmwf");
+    expect(() => parseWorkerEnv({ ...base, SMARTMET_FALLBACK_URL: "smartmet:8080" })).toThrow(
+      /SMARTMET_FALLBACK_URL/,
+    );
+  });
   it("некорректный CAP_FEED_URL по-прежнему отклоняется", () => {
     expect(() => parseWorkerEnv({ ...base, CAP_FEED_URL: "ftp://x" })).toThrow(/CAP_FEED_URL/);
   });

@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   buildHourlyUrl,
+  buildOriginProbeUrl,
+  chooseSmartmetSource,
   deriveSymbol,
   isModelRunStale,
   nightVariant,
   parseDaily,
   parseHourly,
+  parseOriginTime,
   parseSmartmetTime,
   SMARTMET_MAX_RUN_AGE_HOURS,
   windFromComponents,
@@ -116,5 +119,87 @@ describe("isModelRunStale", () => {
   it("порог настраивается, неизвестное время не считается устаревшим", () => {
     expect(isModelRunStale(new Date("2026-11-02T05:00:00Z"), now, 6)).toBe(true);
     expect(isModelRunStale(null, now)).toBe(false);
+  });
+});
+
+describe("выбор сервера SmartMet (основной / резервный)", () => {
+  const now = new Date("2026-12-03T07:00:00Z");
+  const fresh = new Date("2026-12-03T00:00:00Z");
+  const old = new Date("2026-11-30T00:00:00Z");
+  const ok = (originTime: Date | null) => ({ ok: true, originTime });
+  const down = { ok: false, originTime: null, error: "HTTP 502" };
+
+  it("пробный запрос: один срок с начала данных и время прогона", () => {
+    const url = buildOriginProbeUrl({
+      baseUrl: "https://data.meteo.tj/",
+      producer: "gfs",
+      lat: 38.56,
+      lon: 68.78,
+    });
+    expect(url.startsWith("https://data.meteo.tj/timeseries?")).toBe(true);
+    expect(url).toContain("param=time%2Corigintime");
+    expect(url).toContain("starttime=data");
+    expect(url).toContain("timesteps=1");
+    expect(url).not.toContain("fmi_apikey");
+  });
+
+  it("время прогона из ответа: компактный формат, самое позднее, без поля - null", () => {
+    expect(parseOriginTime([{ time: "20261130T000000", origintime: "20261130T000000" }])).toEqual(
+      old,
+    );
+    expect(
+      parseOriginTime([{ origintime: "20261202T180000" }, { origintime: "20261203T000000" }]),
+    ).toEqual(fresh);
+    expect(parseOriginTime([{ time: "20261203T000000" }])).toBeNull();
+    expect(parseOriginTime({ error: "x" })).toBeNull();
+  });
+
+  it("основной в порядке - основной, резервный не нужен", () => {
+    expect(chooseSmartmetSource(ok(fresh), ok(fresh), now)).toEqual({
+      use: "primary",
+      primaryIssue: null,
+    });
+    expect(chooseSmartmetSource(ok(fresh), down, now).use).toBe("primary");
+  });
+
+  it("основной отдаёт устаревший прогон - резервный, если у него прогон новее", () => {
+    expect(chooseSmartmetSource(ok(old), ok(fresh), now)).toEqual({
+      use: "fallback",
+      primaryIssue: "stale",
+    });
+  });
+
+  it("основной не ответил - резервный, даже без времени прогона", () => {
+    expect(chooseSmartmetSource(down, ok(null), now)).toEqual({
+      use: "fallback",
+      primaryIssue: "failed",
+    });
+  });
+
+  it("основной без времени прогона - резервный со временем прогона", () => {
+    expect(chooseSmartmetSource(ok(null), ok(fresh), now)).toEqual({
+      use: "fallback",
+      primaryIssue: "no-data",
+    });
+  });
+
+  it("резервный не лучше основного - остаётся основной (устаревший прогноз лучше пустого)", () => {
+    expect(chooseSmartmetSource(ok(old), down, now)).toEqual({
+      use: "primary",
+      primaryIssue: "stale",
+    });
+    const older = new Date("2026-11-29T00:00:00Z");
+    expect(chooseSmartmetSource(ok(old), ok(older), now).use).toBe("primary");
+  });
+
+  it("не ответил ни один - null", () => {
+    expect(chooseSmartmetSource(down, down, now)).toEqual({ use: null, primaryIssue: "failed" });
+  });
+
+  it("порог возраста настраивается", () => {
+    const primaryRun = new Date("2026-12-03T00:00:00Z");
+    const fallbackRun = new Date("2026-12-03T06:00:00Z");
+    expect(chooseSmartmetSource(ok(primaryRun), ok(fallbackRun), now, 6).use).toBe("fallback");
+    expect(chooseSmartmetSource(ok(primaryRun), ok(fallbackRun), now).use).toBe("primary");
   });
 });

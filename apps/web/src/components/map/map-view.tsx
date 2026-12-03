@@ -124,6 +124,8 @@ export interface MapViewProps {
   cities: CityMarker[];
   /** Город, выбранный в шапке: его маркер выделен, при смене карта перелетает к нему. */
   selectedCity: string | null;
+  /** Станция выбранного города (та, что в карточке): её попап открыт без клика. */
+  pinnedStation: string | null;
   stationHrefPrefix: string;
   /** Ссылка из попапа области на список станций (с локалью); она же — текстовая альтернатива карте. */
   regionsHref: string;
@@ -281,6 +283,7 @@ export function MapView({
   stations,
   cities,
   selectedCity,
+  pinnedStation,
   stationHrefPrefix,
   regionsHref,
   silamFmiHref,
@@ -683,6 +686,7 @@ export function MapView({
         className="h-full w-full"
         stationsData={stationsData}
         stationsVisible={topic === "air" && !forecastOn}
+        pinnedStation={pinnedStation}
         overlay={overlay}
         weather={weatherOverlay}
         warningsUrl={warningsShown > 0 ? warnings.url : null}

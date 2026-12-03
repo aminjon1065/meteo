@@ -12,7 +12,8 @@
   Re-sending is safe: the portal upserts by time / pollutant / averaging.
 
   Nothing to install: Windows PowerShell 5.1 and .NET Framework are part of Windows.
-  Run it every 5 minutes from Task Scheduler (install-task.cmd).
+  Run it once an hour at hh:01 from Task Scheduler (install-task.cmd); the portal averages the
+  half-hour values into hours (hh-1:00, hh:00] itself.
 
   Exit codes: 0 ok, 1 config or database error, 2 station key or station rejected,
   3 portal unreachable (the next run sends the same period again).

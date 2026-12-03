@@ -114,3 +114,43 @@ describe("renderEmail modelStale", () => {
     expect(mail.text).not.toContain("runbook");
   });
 });
+
+describe("renderEmail smartmetSource", () => {
+  const payload = {
+    kind: "fallback",
+    since: "2026-12-03T07:00:00.000Z",
+    primary: "data.meteo.tj",
+    fallback: "smartmet:8080",
+    issue: "stale",
+    primaryOrigin: "2026-11-30T00:00:00.000Z",
+    error: null,
+    dashboardUrl: "https://havo.tj/admin",
+  };
+  it("письмо о работе с резервного сервера на трёх языках: оба сервера, причина, ссылка", () => {
+    for (const locale of ["tg", "ru", "en"] as const) {
+      const mail = renderEmail("smartmetSource", locale, payload);
+      expect(mail.subject).not.toMatch(/smartmetSource\./);
+      expect(mail.text).not.toMatch(/smartmetSource\.|\{\w+\}/);
+      expect(mail.text).toContain("data.meteo.tj");
+      expect(mail.text).toContain("smartmet:8080");
+      expect(mail.text).toContain("UTC");
+      expect(mail.text).toContain("https://havo.tj/admin");
+    }
+  });
+  it("причина: не отвечает - с текстом ошибки; нет времени прогона - отдельная фраза", () => {
+    const failed = renderEmail("smartmetSource", "ru", {
+      ...payload,
+      issue: "failed",
+      error: "SmartMet HTTP 502",
+    });
+    expect(failed.text).toContain("не отвечает (SmartMet HTTP 502)");
+    const noData = renderEmail("smartmetSource", "ru", { ...payload, issue: "no-data" });
+    expect(noData.text).toContain("не сообщает время прогона");
+  });
+  it("письмо о возврате на основной - без инструкции", () => {
+    const mail = renderEmail("smartmetSource", "ru", { ...payload, kind: "primary" });
+    expect(mail.subject).toContain("снова");
+    expect(mail.text).toContain("data.meteo.tj");
+    expect(mail.text).not.toContain("FMI");
+  });
+});

@@ -54,6 +54,26 @@ test("главная: «Воздух · Сейчас» по умолчанию, 
     "/ru/air",
   );
 
+  // Попап станции выбранного города открыт без клика, фокус не забирает, клик по карте его не
+  // закрывает; в теме «Погода» скрыт вместе со станциями.
+  const pinned = page.locator(".maplibregl-popup [data-popup='station']");
+  await expect(pinned).toContainText("Душанбе - центр (E2E)");
+  await expect(pinned.getByRole("link", { name: t("ru", "map.stationMore") })).toHaveAttribute(
+    "href",
+    `/ru/air/stations/${E2E.station.slug}`,
+  );
+  expect(
+    await page.evaluate(() => Boolean(document.activeElement?.closest(".maplibregl-popup"))),
+  ).toBe(false);
+  const mapBox = await mapEl.boundingBox();
+  if (mapBox)
+    await page.mouse.click(mapBox.x + mapBox.width * 0.85, mapBox.y + mapBox.height * 0.8);
+  await expect(pinned).toBeVisible();
+  await page.getByRole("radio", { name: t("ru", "map.topics.weather") }).check();
+  await expect(pinned).toHaveCount(0);
+  await page.getByRole("radio", { name: t("ru", "map.topics.air") }).check();
+  await expect(pinned).toBeVisible();
+
   // Действующее CAP-предупреждение: слой на карте, плашка со ссылкой на раздел и легенда уровней
   // (уровень цифрой — «3», высокая опасность).
   await expect(mapEl).toHaveAttribute("data-map-layers", /\bwarnings\b/);

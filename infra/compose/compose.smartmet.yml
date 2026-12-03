@@ -3,6 +3,8 @@
 # deploy.sh и dc.sh добавляют этот файл сами, если сеть smartmet есть на хосте. Адреса — в .env:
 #   SMARTMET_URL=http://smartmet:8080  SMARTMET_PRODUCER=gfs  SMARTMET_WMS_URL=http://smartmet:8080
 #   CAP_FEED_URL=http://smartalert/capfeed.php
+# Если прогноз берётся с SmartMet Агентства, свой SmartMet - резервный (runbook §9.1):
+#   SMARTMET_URL=https://data.meteo.tj  SMARTMET_FALLBACK_URL=http://smartmet:8080
 # В staging лента — тестовая (alert-web-test): CAP_FEED_URL=http://smartalert-test/capfeed.php и
 # SMARTALERT_DIR=/smartmet/editor/smartalert-test, чтобы тестовые CAP не попадали на havo.tj.
 services:

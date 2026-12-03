@@ -207,7 +207,13 @@
       "lastSuccess": "Последняя успешная загрузка",
       "modelStale": "Прогон модели {time} UTC старше {hours} ч: загрузка GFS на сервере SmartMet остановилась (runbook §14.3).",
       "lastRun": "последний запуск",
-      "capErrors": "ошибок в последнем запуске: {count}"
+      "capErrors": "ошибок в последнем запуске: {count}",
+      "fallback": "Прогноз идёт с резервного сервера: основной ({primary}) {issue}.",
+      "fallbackIssue": {
+        "failed": "не отвечает",
+        "stale": "отдаёт прогон {time} UTC",
+        "noData": "не сообщает время прогона"
+      }
     },
     "recentAudit": {
       "title": "Последние действия",
@@ -791,6 +797,18 @@
       "howTo": "Проверьте загрузку данных на сервере: docker compose ps и журнал контейнера data в /opt/smartmet, файлы в /smartmet/data/gfs (runbook §14.3).",
       "freshSubject": "Прогноз SmartMet снова обновляется",
       "freshBody": "Появился свежий прогон модели {producer}: {origin} UTC."
+    },
+    "smartmetSource": {
+      "fallbackSubject": "Прогноз погоды идёт с резервного сервера SmartMet",
+      "fallbackBody": "С {since} UTC портал берёт прогноз погоды с резервного сервера SmartMet ({fallback}): основной сервер ({primary}) {issue}.",
+      "issue": {
+        "failed": "не отвечает ({error})",
+        "stale": "отдаёт устаревший прогон модели от {origin} UTC",
+        "noData": "не сообщает время прогона модели"
+      },
+      "howTo": "Портал продолжает показывать прогноз. Сообщите администраторам сервера {primary} (FMI, IT Агентства): нужно проверить загрузку моделей. Когда там появится свежий прогон, портал сам вернётся на основной сервер.",
+      "primarySubject": "Прогноз погоды снова идёт с основного сервера SmartMet",
+      "primaryBody": "С {since} UTC портал снова берёт прогноз погоды с основного сервера SmartMet ({primary})."
     },
     "integration": {
       "names": {

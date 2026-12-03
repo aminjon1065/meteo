@@ -473,6 +473,7 @@ API входа - `/api/auth/*`):
 | Симптом | Диагностика | Действие |
 |---|---|---|
 | Нет прогноза / «прогноз устарел» на `/weather` | дашборд → SmartMet; `dc logs worker \| grep smartmet`; с сервера: `curl -fsS "$SMARTMET_URL/timeseries?format=json&producer=$SMARTMET_PRODUCER&latlon=38.56,68.79&param=Temperature&timesteps=2"` | SmartMet работает на этом же сервере (раздел 14): `cd /opt/smartmet && docker compose ps` (все сервисы healthy), журнал `docker compose logs --tail 100 server`, проверки 14.3; сервер упал - `docker compose up -d`; после восстановления ручной запуск `smartmet-sync` (раздел 7). Крайняя мера - песочница FMI `SMARTMET_URL=https://opendata.fmi.fi`, `SMARTMET_PRODUCER=ecmwf` (без символов погоды и слоёв WMS), `dc up -d worker web` |
+| Дашборд: «Прогноз идёт с резервного сервера», письмо «Прогноз погоды идёт с резервного сервера SmartMet» | причина в строке дашборда; `curl -fsS "https://data.meteo.tj/info?what=qengine&format=json"` - `OriginTime`/`LoadTime` моделей | портал работает с резервного, действий на портале не нужно; сообщить FMI и IT Агентства, что на data.meteo.tj не обновляются модели или сервер недоступен; после исправления синхронизация вернётся на основной сама (письмо «снова с основного») |
 | Дашборд: «прогон модели … старше 18 ч», письмо «Прогноз SmartMet не обновляется» | контейнер `data` - unhealthy (`docker compose -f /opt/smartmet/compose.yml ps`); `tail -50 /smartmet/logs/data/gfs_tajikistan_*.log`; доступность NOMADS: `curl -sI https://nomads.ncep.noaa.gov` | загрузка GFS остановилась, сервер отдаёт старый прогон: исправить причину по журналу (сеть, место на диске `df -h /smartmet`), внеочередная загрузка - 14.3; когда придёт свежий прогон, worker пришлёт письмо о восстановлении. Порог - `SMARTMET_MAX_RUN_AGE_H` (18 ч) |
 | Нет слоя SILAM / «прогноз SILAM устарел» | дашборд → SILAM; `curl -fsS "${SILAM_NCSS_URL}${SILAM_DATASET}/dataset.xml" \| head`; свободное место тома `silam` (`docker system df -v`) | THREDDS FMI отстаёт на 1–2 дня - норма; при смене датасета исправить `SILAM_DATASET`; при нехватке места уменьшить `SILAM_KEEP_RUNS`; ручной запуск `silam-sync` с `force` |
 | На главной нет карт «Погода · Прогноз» («Карты прогноза погоды сейчас недоступны») | `curl -fsS "$SMARTMET_WMS_URL/wms?service=WMS&request=GetCapabilities&version=1.3.0" \| grep -c tajikistan` из контейнера web; дашборд → SmartMet | не задан `SMARTMET_WMS_URL` или web не в сети `smartmet` (`compose.smartmet.yml`, раздел 14.6); сервер SmartMet не отвечает - 14.3. Каталог сроков обновляется вместе с прогоном; тайлы `/wms/…` для сроков вне каталога отвечают 404 - это защита, не сбой |
@@ -578,8 +579,10 @@ select 'TJ-SU', name, geom from regions where code = 'SU';
 
 | Переменная | Значение |
 |---|---|
-| `SMARTMET_URL` | адрес сервера с плагином timeseries: собственный SmartMet на сервере портала - `http://smartmet:8080` (§14); по умолчанию песочница `https://opendata.fmi.fi` |
-| `SMARTMET_PRODUCER` | producer модели: для собственного SmartMet - `gfs`; для opendata - `ecmwf` |
+| `SMARTMET_URL` | основной сервер с плагином timeseries: SmartMet Агентства `https://data.meteo.tj` или собственный SmartMet на сервере портала `http://smartmet:8080` (§14); по умолчанию песочница `https://opendata.fmi.fi` |
+| `SMARTMET_PRODUCER` | producer модели: для SmartMet Агентства и собственного - `gfs`; для opendata - `ecmwf` |
+| `SMARTMET_FALLBACK_URL` | резервный сервер (необязательно): когда основным выбран SmartMet Агентства - собственный `http://smartmet:8080`; пусто - без резерва |
+| `SMARTMET_FALLBACK_PRODUCER` | producer резервного сервера: `gfs` (для opendata по умолчанию `ecmwf`) |
 | `SMARTMET_WMS_URL` | SmartMet с плагином WMS для слоёв погоды на карте (web) - `http://smartmet:8080`; пусто - слоя нет |
 | `SMARTMET_API_KEY` | если сервер требует ключ (передаётся запросом) |
 | `SMARTMET_HOURLY_STEPS` / `SMARTMET_DAILY_DAYS` | горизонт почасового (72) и суточного (10) прогноза |
@@ -587,6 +590,21 @@ select 'TJ-SU', name, geom from regions where code = 'SU';
 Проверка с сервера: `curl -fsS "$SMARTMET_URL/timeseries?format=json&producer=$SMARTMET_PRODUCER&latlon=38.56,68.79&param=Temperature,WindSpeedMS,SmartSymbol&timesteps=3"`.
 Символы погоды появляются, если producer отдаёт `SmartSymbol`/`WeatherSymbol3`. Точки запрашиваются по координатам
 из `forecast_locations` (или по `smartmet_place`).
+
+**Основной и резервный сервер.** Если задан `SMARTMET_FALLBACK_URL`, задача `smartmet-sync` перед каждой
+синхронизацией (раз в 15 минут) спрашивает у обоих серверов время последнего прогона. Прогноз берётся с основного,
+пока он отвечает и его прогон не старше `SMARTMET_MAX_RUN_AGE_H` (18 ч). Иначе - с резервного, если у того прогон
+новее или основной не ответил вовсе. Если на выбранном сервере не удалась ни одна точка, запуск повторяется на
+другом. Когда на основном появится свежий прогон, синхронизация сама вернётся на него. Сервер каждого запуска -
+в `forecast_runs.meta` (`source`: `primary`/`fallback`, `primaryIssue`, `primaryOrigin`); на дашборде админки у
+интеграции SmartMet - адрес сервера и строка «Прогноз идёт с резервного сервера» с причиной. Если резервный
+используется дольше часа подряд, администраторы получают письмо «Прогноз погоды идёт с резервного сервера
+SmartMet» (одно на серию), при возврате - письмо «снова с основного». Слои погоды на карте (`SMARTMET_WMS_URL`)
+переключение не затрагивает: у SmartMet Агентства нет слоёв `tajikistan:*`.
+
+Проверка основного сервера: `curl -fsS "https://data.meteo.tj/info?what=qengine&format=json"` (поля `Producer`,
+`OriginTime`, `LoadTime`) или пробный запрос задачи:
+`curl -fsS "https://data.meteo.tj/timeseries?producer=gfs&latlon=38.56,68.78&param=time,origintime&starttime=data&timesteps=1&format=json"`.
 
 ### 9.2. SILAM (прогноз качества воздуха)
 
@@ -1092,8 +1110,9 @@ sh /opt/smartmet/sftp/setup-editor-sftp.sh --key-file /root/smartalert.pub --fro
 
 | Переменная | Значение |
 |---|---|
-| `SMARTMET_URL` | `http://smartmet:8080` |
+| `SMARTMET_URL` | `http://smartmet:8080` или, если прогноз берётся с SmartMet Агентства, `https://data.meteo.tj` (§9.1) |
 | `SMARTMET_PRODUCER` | `gfs` |
+| `SMARTMET_FALLBACK_URL` / `SMARTMET_FALLBACK_PRODUCER` | при `SMARTMET_URL=https://data.meteo.tj`: `http://smartmet:8080` / `gfs` |
 | `SMARTMET_WMS_URL` | `http://smartmet:8080` |
 | `CAP_FEED_URL` | production: `https://alert.meteo.tj/capfeed.php` (лента Агентства) или запасная `http://smartalert/capfeed.php`; staging: `http://smartalert-test/capfeed.php` |
 | `SMARTALERT_DIR` | только staging: `/smartmet/editor/smartalert-test` (что из архива SmartMet Alert попадает в бэкап) |

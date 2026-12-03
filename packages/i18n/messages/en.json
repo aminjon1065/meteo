@@ -207,7 +207,13 @@
       "lastSuccess": "Last successful load",
       "modelStale": "Model run {time} UTC is older than {hours} h: GFS loading on the SmartMet server has stopped (runbook §14.3).",
       "lastRun": "last run",
-      "capErrors": "errors in the last run: {count}"
+      "capErrors": "errors in the last run: {count}",
+      "fallback": "Forecast comes from the backup server: the main one ({primary}) {issue}.",
+      "fallbackIssue": {
+        "failed": "is not responding",
+        "stale": "serves the {time} UTC run",
+        "noData": "does not report the run time"
+      }
     },
     "recentAudit": {
       "title": "Recent actions",
@@ -791,6 +797,18 @@
       "howTo": "Check data loading on the server: docker compose ps and the data container log in /opt/smartmet, files in /smartmet/data/gfs (runbook §14.3).",
       "freshSubject": "SmartMet forecast is updating again",
       "freshBody": "A fresh {producer} model run is available: {origin} UTC."
+    },
+    "smartmetSource": {
+      "fallbackSubject": "Weather forecast is coming from the backup SmartMet server",
+      "fallbackBody": "Since {since} UTC the portal has been taking the weather forecast from the backup SmartMet server ({fallback}): the main server ({primary}) {issue}.",
+      "issue": {
+        "failed": "is not responding ({error})",
+        "stale": "serves an outdated model run from {origin} UTC",
+        "noData": "does not report the model run time"
+      },
+      "howTo": "The portal keeps showing a forecast. Ask the administrators of {primary} (FMI, Agency IT) to check model loading. Once a fresh run appears there, the portal switches back to the main server by itself.",
+      "primarySubject": "Weather forecast is coming from the main SmartMet server again",
+      "primaryBody": "Since {since} UTC the portal has been taking the weather forecast from the main SmartMet server ({primary}) again."
     },
     "integration": {
       "names": {

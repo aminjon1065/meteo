@@ -17,7 +17,7 @@ Meteoportal is the official website of the Agency for Hydrometeorology of the Re
 
 ## 2. Air‑quality index and levels
 
-The portal shows an **operational five‑level index**: for each pollutant the latest hourly mean is taken (8‑hour mean for CO), compared with the threshold table and assigned a level from 1 to 5; the station index is the worst of the sub‑indices, and the pollutant with the highest sub‑index is called the **dominant pollutant** and is shown next to the level. Within a level a fraction is calculated, so the index can also be shown as a number (for example 1.3).
+The portal shows an **operational five‑level index**: for each pollutant the latest hourly mean is taken (8‑hour mean for CO), compared with the threshold table and assigned a level from 1 to 5; the station index is the worst of the sub‑indices, and the pollutant with the highest sub‑index is called the **dominant pollutant** and is shown next to the level. Within a level a fraction is calculated, so the index can also be shown as a number (for example 1.3). An hour is labelled by its end, as in the station reports: "12:00" is the mean for 11:00-12:00; the current hour appears on the portal once it is over.
 
 | Level | Colour | Meaning |
 |---|---|---|

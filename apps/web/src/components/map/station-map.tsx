@@ -97,6 +97,11 @@ export interface StationMapProps {
   stationsData?: FeatureCollection<Point, StationFeatureProps> | null;
   /** Слои станций видимы (на главной скрыты в теме «Погода» и в прогнозе). */
   stationsVisible?: boolean;
+  /**
+   * Главная: slug станции выбранного города (её описывает карточка). Её попап открыт без клика и не
+   * закрывается кликом по карте; попап другой станции после закрытия возвращает его.
+   */
+  pinnedStation?: string | null;
   /** Контур страны (/api/v1/regions/outline): всё вне его приглушается. */
   outlineUrl?: string | null;
   /** home — главная: без полноэкранного режима и масштабной линейки, на телефоне без кнопок зума. */
@@ -468,6 +473,7 @@ export function StationMap({
   unsupportedLabel,
   stationsData,
   stationsVisible = true,
+  pinnedStation,
   outlineUrl,
   controls = "full",
   insetBottom,
@@ -488,6 +494,8 @@ export function StationMap({
   stationsDataRef.current = stationsData ?? null;
   const stationsVisibleRef = useRef(stationsVisible);
   stationsVisibleRef.current = stationsVisible;
+  const pinnedStationRef = useRef(pinnedStation ?? null);
+  pinnedStationRef.current = pinnedStation ?? null;
   const basemapRef = useRef<Basemap>(basemap);
   basemapRef.current = basemap;
   const outlineUrlRef = useRef(outlineUrl ?? null);
@@ -500,6 +508,7 @@ export function StationMap({
   } | null>(null);
   const applyStationsVisibilityRef = useRef<(() => void) | null>(null);
   const applyStationsDataRef = useRef<(() => void) | null>(null);
+  const showPinnedStationRef = useRef<(() => void) | null>(null);
   const applyRef = useRef<(() => void) | null>(null);
   const applyWeatherRef = useRef<(() => void) | null>(null);
   const applyWarningsRef = useRef<(() => void) | null>(null);
@@ -1045,7 +1054,8 @@ export function StationMap({
       for (const id of STATION_LAYERS) {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility);
       }
-      if (!stationsVisibleRef.current) stationPopup?.remove();
+      if (stationsVisibleRef.current) showPinnedStation();
+      else closeStationPopup();
       syncDiagnostics();
     };
 
@@ -1055,6 +1065,8 @@ export function StationMap({
       const { fresh, empty } = splitStations(data);
       (map.getSource("stations") as maplibregl.GeoJSONSource | undefined)?.setData(fresh);
       (map.getSource("stations-empty") as maplibregl.GeoJSONSource | undefined)?.setData(empty);
+      // Новые данные (другой город, обновление страницы) - новый текст закреплённого попапа.
+      showPinnedStation();
     };
 
     const addStations = () => {
@@ -1231,57 +1243,123 @@ export function StationMap({
         zoom: expansionZoom,
       });
     });
+    /**
+     * Попап станции - один на карту. Закреплённый (станция выбранного города, главная) открыт без клика
+     * и не закрывается кликом по карте. Попап другой станции закрывается обычным кликом и возвращает
+     * закреплённый.
+     */
     let stationPopup: maplibregl.Popup | null = null;
-    const onStationClick = (e: maplibregl.MapLayerMouseEvent) => {
-      const feature = e.features?.[0];
-      if (!feature) return;
-      const p = feature.properties ?? {};
+    let stationPopupPinned: string | null = null;
+    const stationPopupHtml = (p: Record<string, unknown>): string => {
       const href = `${stationHrefPrefix}/${p.slug}`;
-      const coords = (feature.geometry as Point).coordinates as [number, number];
-      let html: string;
       if (typeof p.label === "string") {
         // Главная: уровень словом и цветом, значение и время уже подготовлены сервером.
         const level = Number(p.level ?? 0);
         const line = (v: unknown, cls: string) =>
           typeof v === "string" && v ? `<div class="${cls}">${escapeHtml(v)}</div>` : "";
-        html =
+        return (
           `<div class="font-sans text-sm" data-popup="station"><div class="font-semibold leading-snug">${escapeHtml(String(p.name ?? ""))}</div>` +
           `<div class="mt-1 flex items-center gap-1.5">${faceSvgHtml(level)}<span class="font-medium">${escapeHtml(p.label)}</span></div>` +
           line(p.value, "num text-xs") +
           line(p.time, "text-xs text-muted-foreground") +
-          `<a class="mt-1.5 inline-block text-xs font-semibold text-brand underline underline-offset-2" href="${escapeHtml(href)}">${escapeHtml(openLabel)}</a></div>`;
-      } else {
-        const name = pick(parseJson(p.name) as Record<string, string>, locale);
-        const region = pick(parseJson(p.region) as Record<string, string> | null, locale);
-        const status = statusLabels[p.status as string] ?? String(p.status ?? "");
-        // Уровень (0 — нет свежих данных) и время последнего индекса — FR1.1: «последнее
-        // обновление» видно и на карте.
-        const level = Number(p.level ?? 0);
-        const levelLabel = levelLabels?.[level];
-        const indexTime = typeof p.indexTime === "string" ? new Date(p.indexTime) : null;
-        const timeText =
-          indexTime && timeLabels
-            ? (level > 0 ? timeLabels.updated : timeLabels.lastData).replace(
-                "{time}",
-                periodFmt.format(indexTime),
-              )
-            : "";
-        html =
-          `<div class="font-sans text-sm" data-popup="station"><div class="font-semibold">${escapeHtml(name)}</div>` +
-          `<div class="text-xs text-muted-foreground">${escapeHtml(region)}${region ? " · " : ""}${escapeHtml(status)}</div>` +
-          (levelLabel
-            ? `<div class="mt-1 flex items-center gap-1.5">${faceSvgHtml(level)}<span class="font-medium">${escapeHtml(levelLabel)}</span></div>`
-            : "") +
-          (timeText
-            ? `<div class="text-xs text-muted-foreground">${escapeHtml(timeText)}</div>`
-            : "") +
-          `<a class="mt-1 inline-block text-xs font-medium underline" href="${href}">${escapeHtml(openLabel)}</a></div>`;
+          `<a class="mt-1.5 inline-block text-xs font-semibold text-brand underline underline-offset-2" href="${escapeHtml(href)}">${escapeHtml(openLabel)}</a></div>`
+        );
       }
-      stationPopup?.remove();
-      stationPopup = new maplibregl.Popup({ offset: 12, closeButton: false, maxWidth: "260px" })
+      const name = pick(parseJson(p.name) as Record<string, string>, locale);
+      const region = pick(parseJson(p.region) as Record<string, string> | null, locale);
+      const status = statusLabels[p.status as string] ?? String(p.status ?? "");
+      // Уровень (0 — нет свежих данных) и время последнего индекса — FR1.1: «последнее
+      // обновление» видно и на карте.
+      const level = Number(p.level ?? 0);
+      const levelLabel = levelLabels?.[level];
+      const indexTime = typeof p.indexTime === "string" ? new Date(p.indexTime) : null;
+      const timeText =
+        indexTime && timeLabels
+          ? (level > 0 ? timeLabels.updated : timeLabels.lastData).replace(
+              "{time}",
+              periodFmt.format(indexTime),
+            )
+          : "";
+      return (
+        `<div class="font-sans text-sm" data-popup="station"><div class="font-semibold">${escapeHtml(name)}</div>` +
+        `<div class="text-xs text-muted-foreground">${escapeHtml(region)}${region ? " · " : ""}${escapeHtml(status)}</div>` +
+        (levelLabel
+          ? `<div class="mt-1 flex items-center gap-1.5">${faceSvgHtml(level)}<span class="font-medium">${escapeHtml(levelLabel)}</span></div>`
+          : "") +
+        (timeText
+          ? `<div class="text-xs text-muted-foreground">${escapeHtml(timeText)}</div>`
+          : "") +
+        `<a class="mt-1 inline-block text-xs font-medium underline" href="${href}">${escapeHtml(openLabel)}</a></div>`
+      );
+    };
+    const closeStationPopup = () => {
+      const popup = stationPopup;
+      stationPopup = null;
+      stationPopupPinned = null;
+      popup?.remove();
+    };
+    const showStationPopup = (
+      coords: [number, number],
+      html: string,
+      pinned: string | null,
+      byUser: boolean,
+    ) => {
+      const previous = stationPopup;
+      const popup = new maplibregl.Popup({
+        offset: 12,
+        closeButton: false,
+        closeOnClick: pinned === null,
+        // Открытый без действия пользователя попап не забирает фокус (иначе фокус при загрузке
+        // страницы прыгает в карту, на ссылку попапа).
+        focusAfterOpen: byUser,
+        maxWidth: "260px",
+      })
         .setLngLat(coords)
-        .setHTML(html)
-        .addTo(map);
+        .setHTML(html);
+      stationPopup = popup;
+      stationPopupPinned = pinned;
+      previous?.remove();
+      if (pinned === null) {
+        popup.on("close", () => {
+          // Закрыт кликом по карте (а не заменён другим попапом) - снова закреплённый.
+          if (stationPopup !== popup) return;
+          stationPopup = null;
+          showPinnedStation();
+        });
+      }
+      popup.addTo(map);
+    };
+    const showPinnedStation = () => {
+      const slug = pinnedStationRef.current;
+      const feature =
+        slug && stationsVisibleRef.current
+          ? stationsDataRef.current?.features.find((f) => f.properties.slug === slug)
+          : undefined;
+      if (!slug || !feature) {
+        if (stationPopupPinned !== null) closeStationPopup();
+        return;
+      }
+      // Открыт попап другой станции: закреплённый вернётся, когда его закроют.
+      if (stationPopup && stationPopupPinned === null) return;
+      const coords = feature.geometry.coordinates as [number, number];
+      const html = stationPopupHtml(feature.properties as unknown as Record<string, unknown>);
+      if (stationPopup && stationPopupPinned === slug) {
+        stationPopup.setLngLat(coords).setHTML(html);
+        return;
+      }
+      showStationPopup(coords, html, slug, false);
+    };
+    const onStationClick = (e: maplibregl.MapLayerMouseEvent) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      const p = feature.properties ?? {};
+      const coords = (feature.geometry as Point).coordinates as [number, number];
+      showStationPopup(
+        coords,
+        stationPopupHtml(p),
+        p.slug && p.slug === pinnedStationRef.current ? String(p.slug) : null,
+        true,
+      );
     };
     map.on("click", "stations-points", onStationClick);
     map.on("click", "stations-empty", onStationClick);
@@ -1302,6 +1380,7 @@ export function StationMap({
     applyBoundariesRef.current = applyBoundaries;
     applyStationsVisibilityRef.current = applyStationsVisibility;
     applyStationsDataRef.current = applyStationsData;
+    showPinnedStationRef.current = showPinnedStation;
     syncDiagnosticsRef.current = syncDiagnostics;
 
     return () => {
@@ -1393,6 +1472,11 @@ export function StationMap({
   useEffect(() => {
     if (mapRef.current && styleReadyRef.current) applyStationsDataRef.current?.();
   }, [stationsData]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pinnedStation — триггер; значение читается из pinnedStationRef
+  useEffect(() => {
+    if (mapRef.current && styleReadyRef.current) showPinnedStationRef.current?.();
+  }, [pinnedStation]);
 
   useEffect(() => {
     const map = mapRef.current;

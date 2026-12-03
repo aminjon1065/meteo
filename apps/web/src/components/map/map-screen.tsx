@@ -267,6 +267,12 @@ export async function MapScreen({ locale, layer }: { locale: Locale; layer?: str
       cityState.cities.map((c) => ({ lon: c.geom.x, lat: c.geom.y })),
     );
   }
+  // Станция, которую описывает карточка города (худшая из свежих, иначе любая в городе, иначе
+  // ближайшая): её попап на карте открыт без клика.
+  const pinnedStation =
+    [cityAir?.fresh[0], cityAir?.stations[0], cityAir?.nearest?.station].find(
+      (s) => s && stations.some((h) => h.slug === s.slug),
+    )?.slug ?? null;
   const scaleLevels = aqData?.aq.scale?.levels.map((l) => l.level);
   const cityWeather = overview.find((o) => o.location.slug === city?.slug) ?? null;
 
@@ -291,6 +297,7 @@ export async function MapScreen({ locale, layer }: { locale: Locale; layer?: str
         stations={stations}
         cities={cities}
         selectedCity={city?.slug ?? null}
+        pinnedStation={pinnedStation}
         stationHrefPrefix={`${localePrefix}/air/stations`}
         regionsHref={`${localePrefix}/air`}
         silamFmiHref={`${localePrefix}/air/silam`}

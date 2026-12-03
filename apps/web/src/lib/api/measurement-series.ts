@@ -1,6 +1,6 @@
 import "server-only";
 import { csvCell, DUSHANBE_TZ, toDisplayValue, utcToDushanbeLocal } from "@meteo/core";
-import { and, asc, eq, gte, inArray, lte, sql } from "@meteo/db";
+import { and, asc, eq, floorToHour, gt, gte, hourEndBucket, inArray, lte, sql } from "@meteo/db";
 import { measurements, pollutants, stationPollutants } from "@meteo/db/schema";
 import { getDb } from "@/lib/db";
 import {
@@ -103,7 +103,8 @@ async function rangeStart(stationId: number, range: Range, to: Date): Promise<Da
 
 /**
  * Ряды измерений станции за период: часовые, суточные или месячные средние (сутки и месяцы — по
- * местному времени). В среднее входят только значения с флагами 1 и 4; исключённые считаются
+ * местному времени). Часовые - только по завершённым часам (t − 1 ч, t] с меткой - концом часа, как
+ * в Envista и индексе станции. В среднее входят только значения с флагами 1 и 4; исключённые считаются
  * отдельно (`excluded`), чтобы CSV показывал качество каждой точки. Значения переводятся из
  * единицы хранения в единицу отображения (µg/m³ или mg/m³ как в бюллетенях).
  */
@@ -127,12 +128,12 @@ export async function loadSeries(
   ]);
   if (wanted.length === 0) return { from, to, aggregation, series: [] };
 
-  const bucket =
-    aggregation === "hour"
-      ? sql<Date>`time_bucket(interval '1 hour', ${measurements.time})`
-      : aggregation === "day"
-        ? sql<Date>`time_bucket(interval '1 day', ${measurements.time}, ${DUSHANBE_TZ})`
-        : sql<Date>`time_bucket(interval '1 month', ${measurements.time}, ${DUSHANBE_TZ})`;
+  const hourly = aggregation === "hour";
+  const bucket = hourly
+    ? hourEndBucket(measurements.time)
+    : aggregation === "day"
+      ? sql<Date>`time_bucket(interval '1 day', ${measurements.time}, ${DUSHANBE_TZ})`
+      : sql<Date>`time_bucket(interval '1 month', ${measurements.time}, ${DUSHANBE_TZ})`;
   const good = sql`${measurements.qcFlag} in (1, 4)`;
   const rows = await db
     .select({
@@ -157,8 +158,9 @@ export async function loadSeries(
           measurements.pollutantId,
           wanted.map((w) => w.id),
         ),
-        gte(measurements.time, from),
-        lte(measurements.time, to),
+        // Час, начатый до начала периода, и идущий сейчас час - неполные, в часовой ряд не входят.
+        hourly ? gt(measurements.time, floorToHour(from)) : gte(measurements.time, from),
+        lte(measurements.time, hourly ? floorToHour(to) : to),
         sql`${measurements.value} is not null`,
       ),
     )

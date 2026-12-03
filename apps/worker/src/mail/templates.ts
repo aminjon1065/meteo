@@ -44,6 +44,16 @@ ${bodyHtml}
 </td></tr></table></td></tr></table></body></html>`;
 }
 
+/** Дата и время UTC для писем (ISO из payload); нет или не разбирается - «-». */
+function utcDateTime(locale: Locale, raw: unknown): string {
+  if (typeof raw !== "string" || Number.isNaN(Date.parse(raw))) return "-";
+  return new Date(raw).toLocaleString(locale === "en" ? "en-GB" : "ru-RU", {
+    timeZone: "UTC",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 function button(href: string, label: string): string {
   return `<p style="margin:20px 0"><a href="${escapeHtml(href)}" style="display:inline-block;background:#164a7c;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">${escapeHtml(label)}</a></p>`;
 }
@@ -165,6 +175,39 @@ export function renderEmail(
         t(locale, `modelStale.${kind}Body`, vars),
         kind === "stale" ? t(locale, "modelStale.howTo", vars) : "",
       ].filter(Boolean);
+      const dashboardUrl = String(payload.dashboardUrl ?? "");
+      const body = `${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}${
+        dashboardUrl ? button(dashboardUrl, t(locale, "integration.button")) : ""
+      }`;
+      const text = `${lines.join("\n\n")}${dashboardUrl ? `\n\n${dashboardUrl}` : ""}`;
+      return {
+        subject,
+        html: layout(locale, subject, body, escapeHtml(t(locale, "common.sentBy"))),
+        text,
+      };
+    }
+    case "smartmetSource": {
+      const kind = payload.kind === "primary" ? "primary" : "fallback";
+      const issueKey =
+        payload.issue === "stale" ? "stale" : payload.issue === "no-data" ? "noData" : "failed";
+      const vars = {
+        since: utcDateTime(locale, payload.since),
+        primary: String(payload.primary ?? "-"),
+        fallback: String(payload.fallback ?? "-"),
+        origin: utcDateTime(locale, payload.primaryOrigin),
+        error: String(payload.error ?? "-"),
+      };
+      const subject = t(locale, `smartmetSource.${kind}Subject`, vars);
+      const lines =
+        kind === "fallback"
+          ? [
+              t(locale, "smartmetSource.fallbackBody", {
+                ...vars,
+                issue: t(locale, `smartmetSource.issue.${issueKey}`, vars),
+              }),
+              t(locale, "smartmetSource.howTo", vars),
+            ]
+          : [t(locale, "smartmetSource.primaryBody", vars)];
       const dashboardUrl = String(payload.dashboardUrl ?? "");
       const body = `${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}${
         dashboardUrl ? button(dashboardUrl, t(locale, "integration.button")) : ""

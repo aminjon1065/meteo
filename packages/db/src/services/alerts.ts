@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { windowMean } from "@meteo/core";
 import type { I18nText } from "@meteo/i18n";
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { hourEndBucket } from "../buckets";
 import type { Database } from "../client";
 import * as s from "../schema";
 import { getCurrentIndexes, loadIndexConfig } from "./station-index";
@@ -60,7 +61,8 @@ export async function evaluateAlertRules(
   const pollutantById = new Map(pollutantRows.map((p) => [p.id, p]));
   const config = await loadIndexConfig(db);
 
-  // Часовые средние за последние 25 часов по всем веществам правил.
+  // Часовые средние за последние 25 часов по всем веществам правил: часы (t − 1 ч, t] с меткой - концом
+  // часа; незавершённый текущий час (метка позже начала текущего часа) ниже не оценивается.
   const pollutantIds = [
     ...new Set(
       rules
@@ -71,9 +73,7 @@ export async function evaluateAlertRules(
   const hourly = pollutantIds.length
     ? await db
         .select({
-          bucket: sql<Date>`time_bucket(interval '1 hour', ${s.measurements.time})`.mapWith(
-            (v) => new Date(v),
-          ),
+          bucket: hourEndBucket(s.measurements.time).mapWith((v) => new Date(v)),
           stationId: s.measurements.stationId,
           pollutantId: s.measurements.pollutantId,
           value: sql<number>`avg(${s.measurements.value})`.mapWith(Number),

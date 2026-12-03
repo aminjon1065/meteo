@@ -104,8 +104,11 @@ export async function fetchWithRetry(
 export interface RunIntegrationOptions<T> {
   /** Ручной запуск: игнорировать разомкнутую цепь. */
   force?: boolean;
-  /** Адрес источника без учётных данных (для админки). */
-  source?: string | null;
+  /**
+   * Адрес источника без учётных данных (для админки). Функция - адрес по результату успешного запуска
+   * (сервер выбирается во время запуска); при сбое тогда остаётся прежний адрес.
+   */
+  source?: string | null | ((result: T) => string | null | undefined);
   /** Краткая сводка успешного запуска для дашборда. */
   summarize?: (result: T) => Record<string, unknown> | null;
 }
@@ -147,7 +150,7 @@ export async function runIntegration<T>(
     const ok = recordSuccess(state, done, {
       durationMs: Date.now() - started,
       summary: opts.summarize ? opts.summarize(result) : undefined,
-      source: opts.source,
+      source: typeof opts.source === "function" ? opts.source(result) : opts.source,
     });
     state = ok.state;
     if (ok.recovered) {
@@ -159,7 +162,7 @@ export async function runIntegration<T>(
   } catch (error) {
     const failedAt = new Date();
     const failure = recordFailure(state, error, failedAt, resilienceOptions, {
-      source: opts.source,
+      source: typeof opts.source === "function" ? undefined : opts.source,
     });
     state = failure.state;
     if (failure.shouldAlert) {

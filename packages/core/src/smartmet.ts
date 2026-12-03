@@ -308,3 +308,85 @@ export function isModelRunStale(
   if (!originTime) return false;
   return now.getTime() - originTime.getTime() > maxHours * 3_600_000;
 }
+
+/**
+ * Пробный запрос к серверу SmartMet: один срок с начала данных и время прогона. Короткий ответ,
+ * по нему выбирается сервер (основной или резервный) до синхронизации всех точек.
+ */
+export function buildOriginProbeUrl(
+  q: Pick<SmartmetQuery, "baseUrl" | "producer" | "lat" | "lon" | "apiKey">,
+): string {
+  const query = toQuery([
+    ["producer", q.producer],
+    ["latlon", `${q.lat},${q.lon}`],
+    ["param", "time,origintime"],
+    ["starttime", "data"],
+    ["timesteps", "1"],
+    ["format", "json"],
+    ["tz", "UTC"],
+    ["timeformat", "iso"],
+    ["fmi_apikey", q.apiKey],
+  ]);
+  return `${timeseriesBase(q.baseUrl)}?${query}`;
+}
+
+/** Самое позднее время прогона в ответе timeseries (поле origintime); нет его - null. */
+export function parseOriginTime(rows: unknown): Date | null {
+  if (!Array.isArray(rows)) return null;
+  let origin: Date | null = null;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const o = parseSmartmetTime((row as Row).origintime);
+    if (o && (!origin || o > origin)) origin = o;
+  }
+  return origin;
+}
+
+/** Результат пробного запроса к серверу SmartMet. */
+export interface SmartmetProbe {
+  /** Сервер ответил (HTTP 200, JSON). */
+  ok: boolean;
+  originTime: Date | null;
+  error?: string | null;
+}
+
+export type SmartmetSourceKind = "primary" | "fallback";
+
+/** Что не так с основным сервером: не ответил, отдаёт устаревший прогон или не отдаёт времени прогона. */
+export type SmartmetPrimaryIssue = "failed" | "stale" | "no-data";
+
+export interface SmartmetSourceChoice {
+  /** Откуда синхронизировать; null - не ответил ни один сервер. */
+  use: SmartmetSourceKind | null;
+  /** Проблема основного сервера (null - основной в порядке). */
+  primaryIssue: SmartmetPrimaryIssue | null;
+}
+
+/**
+ * Выбор сервера прогноза. Основной (сервер Агентства) - пока он отвечает и его прогон не старше
+ * maxHours. Иначе резервный, если он ответил и его прогон новее (или основной не ответил вовсе).
+ * Если резервный не лучше, остаётся основной: устаревший прогноз лучше пустого, а о «застрявшем»
+ * прогоне администраторов предупреждает отдельная проверка.
+ */
+export function chooseSmartmetSource(
+  primary: SmartmetProbe,
+  fallback: SmartmetProbe,
+  now: Date,
+  maxHours: number = SMARTMET_MAX_RUN_AGE_HOURS,
+): SmartmetSourceChoice {
+  const issue: SmartmetPrimaryIssue | null = !primary.ok
+    ? "failed"
+    : !primary.originTime
+      ? "no-data"
+      : isModelRunStale(primary.originTime, now, maxHours)
+        ? "stale"
+        : null;
+  if (!issue) return { use: "primary", primaryIssue: null };
+  const fallbackNewer =
+    fallback.originTime !== null &&
+    (primary.originTime === null || fallback.originTime > primary.originTime);
+  if (fallback.ok && (!primary.ok || fallbackNewer)) {
+    return { use: "fallback", primaryIssue: issue };
+  }
+  return { use: primary.ok ? "primary" : null, primaryIssue: issue };
+}

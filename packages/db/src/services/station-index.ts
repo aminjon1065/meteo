@@ -18,6 +18,7 @@ import {
   windowMean,
 } from "@meteo/core";
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { hourEndBucket } from "../buckets";
 import type { Database } from "../client";
 import type { IndexLevelDef } from "../schema";
 import * as s from "../schema";
@@ -131,7 +132,11 @@ export async function computeStationIndexes(
   opts: ComputeOptions = {},
 ): Promise<ComputeSummary> {
   const config = await loadIndexConfig(db);
-  const until = floorHour(opts.until ?? new Date());
+  // Только завершённые часы: метка часа - его конец, текущий час считается, когда закончится
+  // (после ручного ввода и импорта вызывающие передают «последнее измерение + 1 ч», а это может быть
+  // ещё идущий час).
+  const now = new Date();
+  const until = floorHour(opts.until && opts.until < now ? opts.until : now);
   const hours = opts.hours ?? 48;
   const since = floorHour(opts.since ?? new Date(until.getTime() - hours * HOUR));
   const hourlyScales = config.scales.filter((sc) => sc.kind !== "iza");
@@ -144,12 +149,11 @@ export async function computeStationIndexes(
   const stationIds = stationRows.map((r) => r.id);
   if (stationIds.length === 0) return { stations: 0, hourlyRows: 0, monthlyRows: 0 };
 
-  // Часовые средние из сырых валидных измерений (без лага continuous aggregate).
+  // Часовые средние из сырых валидных измерений (без лага continuous aggregate) по часам (t − 1 ч, t]
+  // с меткой - концом часа, как в Envista: получасовые «11:30» и «12:00» дают час «12:00».
   const hourly = await db
     .select({
-      bucket: sql<Date>`time_bucket(interval '1 hour', ${s.measurements.time})`.mapWith(
-        (v) => new Date(v),
-      ),
+      bucket: hourEndBucket(s.measurements.time).mapWith((v) => new Date(v)),
       stationId: s.measurements.stationId,
       pollutantId: s.measurements.pollutantId,
       value: sql<number>`avg(${s.measurements.value})`.mapWith(Number),
@@ -159,7 +163,7 @@ export async function computeStationIndexes(
       and(
         inArray(s.measurements.stationId, stationIds),
         gte(s.measurements.time, new Date(since.getTime() - lookbackMin * 60_000)),
-        lte(s.measurements.time, new Date(until.getTime() + HOUR)),
+        lte(s.measurements.time, until),
         sql`${s.measurements.qcFlag} in (1, 4)`,
         sql`${s.measurements.value} is not null`,
       ),
@@ -189,9 +193,9 @@ export async function computeStationIndexes(
       // появлялась строка только из веществ с длинным окном (CO 8 ч, суточные шкалы), и портал
       // показывал её как текущий индекс: уровень по CO вместо PM2.5, «свежий» индекс у умолкшей станции.
       if (!hoursWithData.has(t)) continue;
-      const bucketStart = new Date(t);
-      // Часовые точки — начала бакетов: окно (t − W, t] включает бакет t и исключает следующий.
-      const windowEnd = bucketStart;
+      const hourEnd = new Date(t);
+      // Метки часов - их концы: окно (t − W, t] - ровно W минут данных, закончившихся в t.
+      const windowEnd = hourEnd;
       for (const scale of hourlyScales) {
         const values: PollutantValue[] = [];
         // Кратность ПДК (методика Агентства): среднесуточные к ПДКс.с., максимальные разовые за сутки к ПДКм.р.
@@ -226,7 +230,7 @@ export async function computeStationIndexes(
               })
             : null;
         rows.push({
-          time: bucketStart,
+          time: hourEnd,
           stationId,
           scaleId: scale.id,
           value: result.value,

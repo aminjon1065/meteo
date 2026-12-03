@@ -4,6 +4,7 @@ import {
   type IntegrationState,
   isModelRunStale,
   SMARTMET_MAX_RUN_AGE_HOURS,
+  type SmartmetPrimaryIssue,
 } from "@meteo/core";
 import {
   and,
@@ -71,6 +72,35 @@ function modelMaxAgeHours(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : SMARTMET_MAX_RUN_AGE_HOURS;
 }
 
+export interface SmartmetFallbackInfo {
+  /** Хост основного сервера. */
+  primary: string;
+  issue: SmartmetPrimaryIssue;
+  /** Прогон основного сервера (для issue = stale). */
+  primaryOrigin: Date | null;
+}
+
+const PRIMARY_ISSUES: readonly SmartmetPrimaryIssue[] = ["failed", "stale", "no-data"];
+
+/** Резервный сервер SmartMet по meta запуска (пишет worker, jobs/smartmet-sync.ts). */
+export function smartmetFallbackInfo(
+  meta: Record<string, unknown> | null | undefined,
+): SmartmetFallbackInfo | null {
+  if (!meta || meta.source !== "fallback") return null;
+  const issue = PRIMARY_ISSUES.find((i) => i === meta.primaryIssue) ?? "failed";
+  let primary = typeof meta.primaryUrl === "string" ? meta.primaryUrl : "";
+  try {
+    primary = new URL(primary).host;
+  } catch {
+    // не URL - показываем как есть
+  }
+  const origin =
+    typeof meta.primaryOrigin === "string" && !Number.isNaN(Date.parse(meta.primaryOrigin))
+      ? new Date(meta.primaryOrigin)
+      : null;
+  return { primary: primary || "-", issue, primaryOrigin: origin };
+}
+
 export interface IntegrationRow {
   key: IntegrationName;
   state: IntegrationState;
@@ -82,6 +112,8 @@ export interface IntegrationRow {
   /** Прогон модели «застрял»: синхронизация идёт, но originTime старше SMARTMET_MAX_RUN_AGE_H. */
   modelStale?: boolean;
   modelMaxAgeHours?: number;
+  /** SmartMet: прогноз идёт с резервного сервера (meta последнего успешного запуска). */
+  fallback?: SmartmetFallbackInfo | null;
   /** Источник не настроен (CAP без CAP_FEED_URL). */
   disabled: boolean;
   cap?: CapSyncState | null;
@@ -302,6 +334,7 @@ export async function loadDashboard(now = new Date()): Promise<DashboardData> {
       stale: !smartmet || now.getTime() - smartmet.fetchedAt.getTime() > MAX_AGE.smartmet,
       modelStale: isModelRunStale(smartmet?.originTime, now, modelMaxAgeHours()),
       modelMaxAgeHours: modelMaxAgeHours(),
+      fallback: smartmetFallbackInfo(smartmet?.meta),
       disabled: false,
     },
     {

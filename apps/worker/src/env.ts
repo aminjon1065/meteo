@@ -23,6 +23,16 @@ const schema = z.object({
   /** Производитель данных SmartMet; пусто — выбор сервера (для opendata нужен ecmwf). */
   SMARTMET_PRODUCER: z.string().optional(),
   SMARTMET_API_KEY: z.string().optional(),
+  /**
+   * Резервный SmartMet Server: синхронизация переходит на него, когда основной (SMARTMET_URL) не отвечает
+   * или отдаёт прогон старше SMARTMET_MAX_RUN_AGE_H. Пусто — без резерва (поведение как раньше).
+   */
+  SMARTMET_FALLBACK_URL: z
+    .string()
+    .url()
+    .regex(/^https?:\/\//, "ожидается http(s)://")
+    .optional(),
+  SMARTMET_FALLBACK_PRODUCER: z.string().optional(),
   SMARTMET_HOURLY_STEPS: z.coerce.number().int().positive().default(72),
   SMARTMET_DAILY_DAYS: z.coerce.number().int().positive().default(10),
   /** Прогон модели старше стольких часов — «застрял» (письмо администраторам, пометка в админке). */
@@ -82,6 +92,9 @@ export function parseWorkerEnv(raw: Record<string, string | undefined>, cwd = pr
     SMARTMET_PRODUCER:
       parsed.data.SMARTMET_PRODUCER ??
       (parsed.data.SMARTMET_URL.includes("opendata.fmi.fi") ? "ecmwf" : undefined),
+    SMARTMET_FALLBACK_PRODUCER:
+      parsed.data.SMARTMET_FALLBACK_PRODUCER ??
+      (parsed.data.SMARTMET_FALLBACK_URL?.includes("opendata.fmi.fi") ? "ecmwf" : undefined),
     SILAM_DIR: parsed.data.SILAM_DIR ?? resolve(cwd, "../../data/silam"),
     STATION_PULL_ALLOW_FILE_URLS: /^(1|true|yes)$/i.test(
       parsed.data.STATION_PULL_ALLOW_FILE_URLS ?? "",

@@ -467,6 +467,7 @@ Statuses: "failure, in a row N" - the source returns errors; "paused until …" 
 | Symptom | Diagnostics | Action |
 |---|---|---|
 | No forecast / "forecast is stale" on `/weather` | dashboard → SmartMet; `dc logs worker \| grep smartmet`; from the server: `curl -fsS "$SMARTMET_URL/timeseries?format=json&producer=$SMARTMET_PRODUCER&latlon=38.56,68.79&param=Temperature&timesteps=2"` | SmartMet runs on this same server (section 14): `cd /opt/smartmet && docker compose ps` (all services healthy), log `docker compose logs --tail 100 server`, checks in 14.3; if the server is down - `docker compose up -d`; after recovery a manual `smartmet-sync` run (section 7). Last resort - the FMI sandbox `SMARTMET_URL=https://opendata.fmi.fi`, `SMARTMET_PRODUCER=ecmwf` (no weather symbols or WMS layers), `dc up -d worker web` |
+| Dashboard: "Forecast comes from the backup server", email "Weather forecast is coming from the backup SmartMet server" | the reason is in the dashboard line; `curl -fsS "https://data.meteo.tj/info?what=qengine&format=json"` - `OriginTime`/`LoadTime` of the models | the portal works from the backup, nothing to do on the portal; tell FMI and the Agency IT that models on data.meteo.tj are not updating or the server is down; once fixed, synchronisation returns to the main server by itself ("main server again" email) |
 | Dashboard: "model run … older than 18 h", e‑mail "SmartMet forecast is not updating" | the `data` container is unhealthy (`docker compose -f /opt/smartmet/compose.yml ps`); `tail -50 /smartmet/logs/data/gfs_tajikistan_*.log`; NOMADS reachability: `curl -sI https://nomads.ncep.noaa.gov` | GFS loading has stopped and the server serves the old run: fix the cause from the log (network, disk space `df -h /smartmet`), extra download - 14.3; when a fresh run arrives the worker sends a recovery e‑mail. Threshold - `SMARTMET_MAX_RUN_AGE_H` (18 h) |
 | No SILAM layer / "SILAM forecast is stale" | dashboard → SILAM; `curl -fsS "${SILAM_NCSS_URL}${SILAM_DATASET}/dataset.xml" \| head`; free space of the `silam` volume (`docker system df -v`) | FMI THREDDS lagging 1–2 days is normal; if the dataset changed, fix `SILAM_DATASET`; if space is short, lower `SILAM_KEEP_RUNS`; manual `silam-sync` with `force` |
 | No "Weather · Forecast" maps on the home page ("Weather forecast maps are unavailable right now") | `curl -fsS "$SMARTMET_WMS_URL/wms?service=WMS&request=GetCapabilities&version=1.3.0" \| grep -c tajikistan` from the web container; dashboard → SmartMet | `SMARTMET_WMS_URL` is not set or web is not in the `smartmet` network (`compose.smartmet.yml`, section 14.6); the SmartMet server does not respond - 14.3. The time catalogue updates with the run; `/wms/…` tiles for times outside the catalogue return 404 - this is protection, not a failure |
@@ -572,8 +573,10 @@ run the job manually (section 7).
 
 | Variable | Value |
 |---|---|
-| `SMARTMET_URL` | server address with the timeseries plugin: the SmartMet on the portal server - `http://smartmet:8080` (§14); default: the sandbox `https://opendata.fmi.fi` |
-| `SMARTMET_PRODUCER` | model producer: `gfs` for the portal's SmartMet; `ecmwf` for opendata |
+| `SMARTMET_URL` | main server with the timeseries plugin: the Agency's SmartMet `https://data.meteo.tj` or the SmartMet on the portal server `http://smartmet:8080` (§14); default: the sandbox `https://opendata.fmi.fi` |
+| `SMARTMET_PRODUCER` | model producer: `gfs` for the Agency's and the portal's SmartMet; `ecmwf` for opendata |
+| `SMARTMET_FALLBACK_URL` | backup server (optional): when the Agency's SmartMet is the main one - the portal's `http://smartmet:8080`; empty - no backup |
+| `SMARTMET_FALLBACK_PRODUCER` | producer of the backup server: `gfs` (`ecmwf` by default for opendata) |
 | `SMARTMET_WMS_URL` | SmartMet with the WMS plugin for weather layers on the map (web) - `http://smartmet:8080`; empty - no layer |
 | `SMARTMET_API_KEY` | if the server requires a key (sent with the request) |
 | `SMARTMET_HOURLY_STEPS` / `SMARTMET_DAILY_DAYS` | hourly (72) and daily (10) forecast horizon |
@@ -581,6 +584,22 @@ run the job manually (section 7).
 Check from the server: `curl -fsS "$SMARTMET_URL/timeseries?format=json&producer=$SMARTMET_PRODUCER&latlon=38.56,68.79&param=Temperature,WindSpeedMS,SmartSymbol&timesteps=3"`.
 Weather symbols appear when the producer provides `SmartSymbol`/`WeatherSymbol3`. Points are requested by the coordinates
 from `forecast_locations` (or by `smartmet_place`).
+
+**Main and backup server.** When `SMARTMET_FALLBACK_URL` is set, the `smartmet-sync` job asks both servers for the
+time of their latest model run before every synchronisation (every 15 minutes). The forecast comes from the main
+server while it responds and its run is not older than `SMARTMET_MAX_RUN_AGE_H` (18 h). Otherwise it comes from the
+backup, if the backup's run is newer or the main server did not respond at all. If not a single point succeeds on
+the chosen server, the run is repeated on the other one. Once a fresh run appears on the main server,
+synchronisation returns to it by itself. The server of each run is stored in `forecast_runs.meta` (`source`:
+`primary`/`fallback`, `primaryIssue`, `primaryOrigin`); the admin dashboard shows the server address for the
+SmartMet integration and a "Forecast comes from the backup server" line with the reason. If the backup is used for
+more than an hour in a row, administrators get the email "Weather forecast is coming from the backup SmartMet
+server" (one per series), and another one when the main server is back. Weather layers on the map
+(`SMARTMET_WMS_URL`) are not affected: the Agency's SmartMet has no `tajikistan:*` layers.
+
+Checking the main server: `curl -fsS "https://data.meteo.tj/info?what=qengine&format=json"` (fields `Producer`,
+`OriginTime`, `LoadTime`) or the job's probe request:
+`curl -fsS "https://data.meteo.tj/timeseries?producer=gfs&latlon=38.56,68.78&param=time,origintime&starttime=data&timesteps=1&format=json"`.
 
 ### 9.2. SILAM (air‑quality forecast)
 
@@ -1092,8 +1111,9 @@ layer. To go back to the FMI sandbox, remove the variables from `.env` and run `
 
 | Variable | Value |
 |---|---|
-| `SMARTMET_URL` | `http://smartmet:8080` |
+| `SMARTMET_URL` | `http://smartmet:8080` or, when the forecast is taken from the Agency's SmartMet, `https://data.meteo.tj` (§9.1) |
 | `SMARTMET_PRODUCER` | `gfs` |
+| `SMARTMET_FALLBACK_URL` / `SMARTMET_FALLBACK_PRODUCER` | with `SMARTMET_URL=https://data.meteo.tj`: `http://smartmet:8080` / `gfs` |
 | `SMARTMET_WMS_URL` | `http://smartmet:8080` |
 | `CAP_FEED_URL` | production: `https://alert.meteo.tj/capfeed.php` (the Agency's feed) or the fallback `http://smartalert/capfeed.php`; staging: `http://smartalert-test/capfeed.php` |
 | `SMARTALERT_DIR` | staging only: `/smartmet/editor/smartalert-test` (which SmartMet Alert archive goes into the backup) |

@@ -316,6 +316,21 @@ export default async function AdminDashboardPage({
                         })}
                       </p>
                     ) : null}
+                    {i.fallback ? (
+                      <p className="text-caption break-words text-status-stale-text">
+                        {t("integration.fallback", {
+                          primary: i.fallback.primary,
+                          issue: t(
+                            `integration.fallbackIssue.${i.fallback.issue === "no-data" ? "noData" : i.fallback.issue}`,
+                            {
+                              time: i.fallback.primaryOrigin
+                                ? utcTime(i.fallback.primaryOrigin)
+                                : "-",
+                            },
+                          ),
+                        })}
+                      </p>
+                    ) : null}
                     {i.state.lastError && i.state.status === "failed" ? (
                       <p className="text-caption break-words text-destructive">
                         {t("integration.failed", { count: i.state.consecutiveFailures })}:{" "}
