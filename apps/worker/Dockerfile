@@ -35,12 +35,16 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+# Пакеты Alpine обновляются при каждой сборке: базовый образ выходит реже, чем исправления в
+# репозитории Alpine, а Trivy в CI блокирует HIGH/CRITICAL с готовым исправлением (busybox, openssl).
+# APK_UPGRADE (в CI - номер запуска) сбрасывает кэш слоя, иначе buildx взял бы старый слой из кэша GHA.
+ARG APK_UPGRADE=
 # postgresql17-client — pg_dump для сервиса backup (тот же образ).
 # Менеджеры пакетов базового образа в рантайме не нужны (запуск — node напрямую), а встроенные
 # зависимости npm (brace-expansion, pacote, sigstore…) — постоянный источник CVE в скане Trivy.
 # /app/silam и /backups создаются заранее с владельцем app: именованные тома
 # при первом монтировании наследуют владельца каталога из образа.
-RUN apk add --no-cache postgresql17-client \
+RUN apk upgrade --no-cache && apk add --no-cache postgresql17-client \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
     && addgroup -S app && adduser -S app -G app \

@@ -2,7 +2,12 @@
 # Образ резервного копирования: pg_dump 17 + restic. Запускается от непривилегированного пользователя,
 # корневая ФС только для чтения (compose.prod.yml), пишет только в том /backups.
 FROM alpine:3.22
-RUN apk add --no-cache postgresql17-client restic tzdata ca-certificates \
+# Пакеты Alpine обновляются при каждой сборке: базовый образ выходит реже, чем исправления в
+# репозитории Alpine, а Trivy в CI блокирует HIGH/CRITICAL с готовым исправлением (busybox, openssl).
+# APK_UPGRADE (в CI - номер запуска) сбрасывает кэш слоя, иначе buildx взял бы старый слой из кэша GHA.
+ARG APK_UPGRADE=
+RUN apk upgrade --no-cache \
+    && apk add --no-cache postgresql17-client restic tzdata ca-certificates \
     && addgroup -S backup && adduser -S backup -G backup \
     && mkdir -p /backups /backup && chown backup:backup /backups
 COPY --chown=backup:backup run.sh /backup/run.sh
